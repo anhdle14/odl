@@ -1,0 +1,16 @@
+#!/bin/sh
+# Download the book and stream the .epub to stdout.
+#
+# Two cookie modes:
+#   - ODL_COOKIE_FILE set: safaribooks reads (and hot-reloads) a bind-mounted
+#     cookie file the host keeps fresh. No stdin is consumed.
+#   - otherwise: read cookie JSON from stdin into cookies.json (one-shot).
+#
+# Usage (live):     docker run -i -v DIR:/cookies -e ODL_COOKIE_FILE=/cookies/cookies.json IMAGE sso <book_id>
+# Usage (one-shot): cat cookie.json | docker run -i IMAGE sso <book_id>
+set -e
+if [ -z "$ODL_COOKIE_FILE" ]; then
+    cat - > cookies.json
+fi
+python3 safaribooks.py "$1" 1>&2
+cat "$(find . -name "$1".epub | head -n 1)"

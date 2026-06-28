@@ -1,0 +1,6 @@
+#!/bin/sh
+# Username/password variant: credentials passed as email:password.
+# Usage (via docker run -i): docker run -i IMAGE login <book_id> <email:password>
+set -e
+python3 safaribooks.py --cred "$2" "$1" 1>&2
+cat "$(find . -name "$1".epub | head -n 1)"
