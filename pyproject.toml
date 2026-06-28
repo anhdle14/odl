@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "odl"
+version = "0.1.0"
+description = "O'Reilly Downloader with automated Playwright cookie capture"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "playwright>=1.40",
+]
+
+[project.scripts]
+odl = "odl.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# Playwright persistent browser profile (contains live session state)
+.odl-profile/
+
+# Captured credentials - NEVER commit these
+cookie.json
+cookies.json
+*.cookie.json
+
+# Downloaded books
+*.epub
