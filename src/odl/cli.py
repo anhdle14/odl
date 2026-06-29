@@ -5,7 +5,7 @@ headline feature is fully automated cookie capture via Playwright.
 
 Subcommands:
     odl auth                 Open a browser, log in, write cookie.json.
-    odl download <book_id>   Download a book to an .epub using cookie.json.
+    odl download <book_id>   Download a book (EPUB and/or PDF) using cookie.json.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ IMAGE_TAG = "odl/safaribooks:v2"
 ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_COOKIE = Path("cookie.json")
 DEFAULT_PROFILE = Path(".odl-profile")
+DEFAULT_OUTPUT_DIR = Path("output")
 
 
 def _image_exists(tag: str) -> bool:
@@ -88,25 +89,75 @@ def cmd_download(args: argparse.Namespace) -> int:
 
     _ensure_image()
 
-    out = Path(args.output) if args.output else Path(f"{args.book_id}.epub")
+    base = _output_base(args)
+    base.parent.mkdir(parents=True, exist_ok=True)
+    epub = base.with_suffix(".epub")
 
     # Live refresh needs the persistent profile to silently re-mint cookies.
     live = not args.no_refresh and not args.no_live and profile.exists()
-    print(f"[*] Downloading book {args.book_id} -> {out}")
+    print(f"[*] Downloading book {args.book_id} -> {epub}")
     print("    (output is buffered; expect a long quiet stretch)")
     if live:
-        proc_rc = _download_live(args, cookie, profile, out)
+        proc_rc = _download_live(args, cookie, profile, epub)
     else:
-        proc_rc = _download_oneshot(args, cookie, out)
+        proc_rc = _download_oneshot(args, cookie, epub)
 
-    if proc_rc != 0 or not out.is_file() or out.stat().st_size == 0:
+    if proc_rc != 0 or not epub.is_file() or epub.stat().st_size == 0:
         raise SystemExit(
             "[!] Download failed or produced an empty file. "
             "Your session may have fully expired - re-run `odl auth`."
         )
+    print(f"[+] EPUB: {epub} ({epub.stat().st_size / 1_048_576:.1f} MB)")
 
-    print(f"[+] Done: {out} ({out.stat().st_size / 1_048_576:.1f} MB)")
+    if args.format in ("pdf", "both"):
+        pdf = base.with_suffix(".pdf")
+        print(f"[*] Converting to PDF -> {pdf}")
+        print("    (Calibre render; can take a few minutes for large books)")
+        rc = _convert_to_pdf(epub, pdf)
+        if rc != 0 or not pdf.is_file() or pdf.stat().st_size == 0:
+            raise SystemExit("[!] PDF conversion failed.")
+        print(f"[+] PDF:  {pdf} ({pdf.stat().st_size / 1_048_576:.1f} MB)")
+        if args.format == "pdf":
+            epub.unlink(missing_ok=True)
+            print("[*] Removed intermediate EPUB (format=pdf).")
+
     return 0
+
+
+def _output_base(args: argparse.Namespace) -> Path:
+    """Resolve the output path stem (no extension) for this download.
+
+    Outputs default to the output dir (output/) named by book id. An explicit
+    -o wins; a bare -o name with no directory is still nested under the output
+    dir, and any .epub/.pdf extension on -o is stripped (the format sets it).
+    """
+    out_dir = Path(args.output_dir)
+    if args.output:
+        p = Path(args.output)
+        if p.suffix.lower() in (".epub", ".pdf"):
+            p = p.with_suffix("")
+        if p.parent == Path("."):
+            p = out_dir / p.name
+        return p
+    return out_dir / args.book_id
+
+
+def _convert_to_pdf(epub: Path, pdf: Path) -> int:
+    """Convert EPUB -> PDF with Calibre inside the image.
+
+    The output directory is bind-mounted and ebook-convert writes the PDF there
+    directly; the two files share a directory by construction.
+    """
+    work = epub.resolve().parent
+    proc = subprocess.run(
+        [
+            "docker", "run", "--rm",
+            "-v", f"{work}:/work",
+            IMAGE_TAG, "odl-convert",
+            f"/work/{epub.name}", f"/work/{pdf.name}",
+        ]
+    )
+    return proc.returncode
 
 
 def _download_oneshot(args: argparse.Namespace, cookie: Path, out: Path) -> int:
@@ -198,9 +249,17 @@ def build_parser() -> argparse.ArgumentParser:
                    help="run headless (only works if login needs no UI)")
     a.set_defaults(func=cmd_auth)
 
-    d = sub.add_parser("download", help="download a book to an .epub")
+    d = sub.add_parser("download", help="download a book (EPUB and/or PDF)")
     d.add_argument("book_id", help="O'Reilly book id (the number in the URL)")
-    d.add_argument("-o", "--output", help="output file (default: <book_id>.epub)")
+    d.add_argument("-o", "--output",
+                   help="output path/basename; the extension is set by "
+                        "--format (default: <output-dir>/<book_id>)")
+    d.add_argument("--output-dir", default=str(DEFAULT_OUTPUT_DIR),
+                   help="directory for outputs (default: output/)")
+    d.add_argument("-f", "--format", choices=("epub", "pdf", "both"),
+                   default="epub",
+                   help="output format (default: epub). pdf/both convert the "
+                        "EPUB with Calibre; pdf drops the intermediate EPUB")
     d.add_argument("-c", "--cookie", default=str(DEFAULT_COOKIE),
                    help="cookie file to use (default: cookie.json)")
     d.add_argument("--profile", default=str(DEFAULT_PROFILE),

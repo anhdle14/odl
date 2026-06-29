@@ -17,4 +17,6 @@ cookies.json
 *.cookie.json
 
 # Downloaded books
+output/
 *.epub
+*.pdf
