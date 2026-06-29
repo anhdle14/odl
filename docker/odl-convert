@@ -1,0 +1,12 @@
+#!/bin/sh
+# Convert an EPUB to PDF inside the image using Calibre's ebook-convert.
+#
+# safaribooks only produces EPUB; this is how `odl download --format pdf|both`
+# gets a PDF. The host mounts the output directory and passes container paths:
+#
+#   docker run --rm -v OUTDIR:/work IMAGE odl-convert /work/book.epub /work/book.pdf
+#
+# Progress goes to stderr so stdout stays clean. The QtWebEngine env vars that
+# make headless (root, no-GPU) conversion work are set in the Dockerfile.
+set -e
+ebook-convert "$1" "$2" 1>&2
