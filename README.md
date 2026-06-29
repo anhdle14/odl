@@ -54,14 +54,35 @@ Then:
 odl download <book_id>
 ```
 
-This builds the Docker image on first run, downloads the book, and writes `<book_id>.epub`.
-Pick a friendlier name with `-o`:
+This builds the Docker image on first run, downloads the book, and writes `output/<book_id>.epub`.
+All output lands in `output/` by default.
+Pick a friendlier name with `-o` (the extension is set by `--format`, so omit it):
 
 ```sh
-odl download 9780133456318 -o "Options, Futures, and Other Derivatives.epub"
+odl download 9780133456318 -o "Options, Futures, and Other Derivatives"
 ```
 
 The output is buffered, so expect a long quiet stretch before the file finishes.
+
+### PDF output
+
+safaribooks only produces EPUB, so `odl` converts it to PDF with Calibre's `ebook-convert`, which is bundled in the Docker image (no host dependency beyond Docker).
+Choose the format with `-f` / `--format`:
+
+```sh
+odl download 9780133456318 -f epub    # EPUB only (default)
+odl download 9780133456318 -f pdf     # PDF only (intermediate EPUB is removed)
+odl download 9780133456318 -f both    # keep both EPUB and PDF
+```
+
+| Flag                  | Effect                                                              |
+| --------------------- | ------------------------------------------------------------------- |
+| `-f, --format`        | `epub` (default), `pdf`, or `both`                                  |
+| `--output-dir DIR`    | directory for outputs (default: `output/`)                          |
+| `-o, --output NAME`   | output path/basename; the extension comes from `--format`           |
+
+PDF conversion runs after the download and renders the EPUB through Calibre's headless QtWebEngine, so a large book can take a few minutes.
+The EPUB is always produced first as the conversion source; `--format pdf` deletes it afterwards, `--format both` keeps it.
 
 ### Automatic cookie refresh
 
@@ -102,17 +123,19 @@ Flags:
 
 ```
 odl auth          ->  Playwright (host)  ->  cookie.json   (flat {name: value})
-odl download <id> ->  cookie.json | docker run -i odl/safaribooks:v2 sso <id>  ->  <id>.epub
+odl download <id> ->  cookie.json | docker run -i odl/safaribooks:v2 sso <id>  ->  output/<id>.epub
+  --format pdf|both ->  docker run -v output:/work odl/safaribooks:v2 odl-convert  ->  output/<id>.pdf
 ```
 
 | Component        | Role                                                              |
 | ---------------- | ----------------------------------------------------------------- |
 | `src/odl/auth.py`| Launches the browser, waits for login, dumps cookies              |
-| `src/odl/cli.py` | `auth` / `download` subcommands, builds the image on demand       |
-| `Dockerfile`     | Pins safaribooks to the `migrate-to-api-v2` fork                  |
+| `src/odl/cli.py` | `auth` / `download` subcommands, builds the image, runs conversion |
+| `Dockerfile`     | Pins safaribooks to the `migrate-to-api-v2` fork; bundles Calibre |
 | `docker/patch_safaribooks.py` | Build-time patch: cookie hot-reload + `ODL_COOKIE_FILE`  |
 | `docker/sso`     | Reads cookies (mounted file or stdin), streams the `.epub` to stdout |
 | `docker/login`   | Username/password variant (`email:password`)                      |
+| `docker/odl-convert` | Calibre `ebook-convert` wrapper: EPUB -> PDF (`--format pdf|both`) |
 
 ## Security
 
